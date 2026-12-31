@@ -133,10 +133,35 @@ public class Agents extends Activity {
       new Thread(()->{try{Cx.call(Agents.this,who,"loginCode",key,params);}catch(Exception ignored){}finally{params.clear();}}).start();
      });
     }else if(code==1&&"Codex".equals(who)){
+     LinearLayout body=new LinearLayout(Agents.this);
+     body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(20),dp(8),dp(20),0);
+     Button token=new Button(Agents.this);
+     token.setAllCaps(false);token.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);
+     token.setTextSize(21);token.setText(line);token.setContentDescription("Tap to copy sign-in code");
+     Button copy=new Button(Agents.this);copy.setAllCaps(false);copy.setText("Copy code");
+     TextView feedback=new TextView(Agents.this);
+     feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+     feedback.setGravity(Gravity.CENTER);feedback.setText("Tap the code or Copy code");
+     View.OnClickListener copyCode=v->{
+      try{
+       ClipboardManager clipboard=getSystemService(ClipboardManager.class);
+       ClipData clip=ClipData.newPlainText("Codex sign-in",line);
+       PersistableBundle flags=new PersistableBundle();
+       flags.putBoolean("android.content.extra.IS_SENSITIVE",true);
+       clip.getDescription().setExtras(flags);
+       clipboard.setPrimaryClip(clip);
+       ClipData check=clipboard.getPrimaryClip();
+       boolean copied=check!=null&&check.getItemCount()==1&&line.equals(check.getItemAt(0).getText());
+       feedback.setText(copied?"Code copied":"Copy unavailable. Enter the code manually.");
+      }catch(RuntimeException e){feedback.setText("Copy unavailable. Enter the code manually.");}
+     };
+     token.setOnClickListener(copyCode);copy.setOnClickListener(copyCode);
+     body.addView(token);body.addView(copy);body.addView(feedback);
      login=new AlertDialog.Builder(Agents.this).setTitle("Sign in to Codex")
-      .setMessage("Enter this code only on auth.openai.com\n\n"+line+"\n\nNever share this code. Return here after sign-in.")
-      .setNeutralButton("Open sign-in",null).setNegativeButton("Cancel",(d,w)->cancel()).setCancelable(false).show();
+        .setMessage("Use this code only on auth.openai.com. Return here after sign-in.")
+        .setView(body).setNeutralButton("Open sign-in",null).setNegativeButton("Cancel",(d,w)->cancel()).setCancelable(false).create();
      login.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+     login.show();
      login.getButton(-3).setOnClickListener(v->{
       try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://auth.openai.com/codex/device")));}
       catch(Exception e){out.setText("Open auth.openai.com/codex/device in your browser");}
