@@ -1,8 +1,24 @@
-# CyberSecurity
+# Paranoid Defender
 
-[Paranoid Mobile and Windows setup](mobile/README.md) covers local Android monitoring, USB reports, optional agent chat and manual quarantine review under **Alerts & Trust**.
+## Paranoid Mobile for Android
 
-This repository now bundles a native "Paranoid" host-defense toolkit together with the original Windows traffic monitor script. The native component is written in modern C++ and focuses on aggressive process telemetry, heuristic-based anomaly detection, and pluggable signature/AI analysis for artefacts. A desktop console built with Ionic + Angular inside Electron provides an operator-friendly cockpit for the native tooling.
+Paranoid Mobile records a timeline on an ARM64 Android phone without root. If another app interrupts navigation, you can review which app appeared next, whether a notification was tapped, and which Bluetooth connections, sensor readings and network flows occurred around the same time. Timing alone cannot establish a cause or identify a person.
+
+**[Build and set up Paranoid Mobile](mobile/README.md#build-and-pair)** · [Monitoring and permissions](mobile/README.md#operate) · [Install CxOS agents](mobile/cxos/README.md)
+
+1. **Start recording.** Grant usage and notification access. Enable Bluetooth logging if wanted. The optional local VPN records TCP and UDP connection metadata without saving packet contents. It uses Android’s single VPN slot.
+2. **Check readiness.** Open **Startup checks** to see which services are active. **Resume after restart or update** lets Android restore an active session after unlock when background restrictions allow.
+3. **Review an interruption.** When safe, tap **Mark an incident now** to timestamp the timeline. Review flags on the phone or export the timeline as JSONL. Optional USB sync adds [Windows investigation reports](mobile/README.md#local-evidence) and an experimental W1z4rDV1510n activity baseline.
+
+### Optional agent review
+
+The **Agent workspace** runs signed CxOS packages for Codex, agy or Claude directly on the phone. Sign in, refresh the model list and choose a reasoning level. Report sharing is off by default. Use **Include report for this turn**, review the message and tap **Send once** to send it to the provider. If the CLI rejects a model, the app displays a notice and can try another model from the same provider.
+
+## Paranoid on Windows and Linux
+
+On Windows, Paranoid Light lists suggested file moves under **Alerts & Trust → Recommended for quarantine**. Review each file and confirm the move manually. Keep your primary antivirus enabled.
+
+The desktop suite also includes a native C++ toolkit, an Ionic and Angular console hosted in Electron, and a Windows traffic monitor script.
 
 ## Paranoid Antivirus Suite (C++)
 
