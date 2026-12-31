@@ -63,9 +63,9 @@ public final class AgentProvider extends ContentProvider {
      }
      return b;
     }
-    case "login":{
+    case "login":case "browserLogin":{
      if(!is("codex"))return browserLogin(id,progress);
-     return deviceLogin(id,progress);
+     return codexLogin(id,progress,"browserLogin".equals(method));
     }
     case "logout":{
      boolean ok=!(is("claude")?simple("auth","logout"):simple("logout")).isEmpty();
@@ -127,10 +127,11 @@ public final class AgentProvider extends ContentProvider {
   if(count==0)throw new IOException("No Android system roots");
   return caBundle=file.getPath();
  }
- Bundle deviceLogin(String id,ResultReceiver progress)throws Exception{
+ Bundle codexLogin(String id,ResultReceiver progress,boolean browser)throws Exception{
   if(progress==null)return response(id,false,"Open Agent workspace to sign in.");
   String rpc="{\"method\":\"initialize\",\"id\":1,\"params\":{\"clientInfo\":{\"name\":\"cxos\",\"version\":\"1.0\"}}}\n"+
              "{\"method\":\"initialized\"}\n{\"method\":\"account/login/start\",\"id\":2,\"params\":{\"type\":\"chatgptDeviceCode\"}}\n";
+  if(browser)rpc=rpc.replace("chatgptDeviceCode","chatgpt");
   String[] pending={""};
   boolean[] success={false};
   String[] failure={"Could not reach OpenAI sign-in. Check the phone’s network, date and time."};
@@ -141,9 +142,23 @@ public final class AgentProvider extends ContentProvider {
     JSONObject result=frame.optJSONObject("result");
     if(result==null){
      String problem=frame.optString("error").toLowerCase(Locale.ROOT);
-     if(problem.contains("403")||problem.contains("disabled"))failure[0]="Device login refused. Check device code access in ChatGPT security settings.";
+     if(browser)failure[0]="Could not start browser sign-in. Close any earlier sign-in and retry.";
+     else if(problem.contains("403")||problem.contains("disabled"))failure[0]="Device login refused. Check device code access in ChatGPT security settings.";
      else if(problem.contains("429"))failure[0]="Too many login attempts. Wait before retrying.";
      return true;
+    }
+    if(browser){
+     String url=result.optString("authUrl");
+     android.net.Uri u=android.net.Uri.parse(url);
+     pending[0]=result.optString("loginId");
+     String redirect=u.isHierarchical()?u.getQueryParameter("redirect_uri"):null;
+     if(pending[0].isEmpty()||!"https".equals(u.getScheme())||!"auth.openai.com".equals(u.getEncodedAuthority())||
+        redirect==null||!redirect.matches("http://127[.]0[.]0[.]1:[0-9]{1,5}/auth/callback")||
+        !"S256".equals(u.getQueryParameter("code_challenge_method"))){
+      failure[0]="Unexpected authorization address. Update the Codex provider.";return true;
+     }
+     failure[0]="Browser approval expired or was cancelled. Tap Sign in to try again.";
+     progress.send(4,response(id,true,url));return false;
     }
     String code=result.optString("userCode");
     pending[0]=result.optString("loginId");

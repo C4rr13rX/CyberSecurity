@@ -102,6 +102,52 @@ public class Agents extends Activity {
  }
  String value(Spinner s){String v=String.valueOf(s.getSelectedItem());return "Provider default".equals(v)?"":v;}
  AlertDialog login;
+ boolean inTab;
+ void openAuth(android.net.Uri uri,boolean external){
+  Intent view=new Intent(Intent.ACTION_VIEW,uri).addCategory(Intent.CATEGORY_BROWSABLE);
+  var pm=getPackageManager();
+  Intent generic=new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://example.org")).addCategory(Intent.CATEGORY_BROWSABLE);
+  var resolved=pm.resolveActivity(generic,android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+  String browser=resolved==null?null:resolved.activityInfo.packageName;
+  if("android".equals(browser))browser=null;
+  if(!external){
+   String service="android.support.customtabs.action.CustomTabsService";
+   if(browser==null||pm.resolveService(new Intent(service).setPackage(browser),0)==null){
+    browser=null;
+    for(String candidate:new String[]{"com.android.chrome","com.sec.android.app.sbrowser","org.mozilla.firefox"}){
+     if(pm.resolveService(new Intent(service).setPackage(candidate),0)!=null){browser=candidate;break;}
+    }
+   }
+   if(browser!=null){
+    // Android Custom Tabs protocol. The browser owns cookies and account approval.
+    Bundle extras=new Bundle();extras.putBinder("android.support.customtabs.extra.SESSION",null);
+    view.putExtras(extras).putExtra("android.support.customtabs.extra.TOOLBAR_COLOR",0xff193344)
+        .putExtra("android.support.customtabs.extra.TITLE_VISIBILITY",1);
+   }else Toast.makeText(this,"In-app tabs unavailable. Opening browser.",Toast.LENGTH_LONG).show();
+  }
+  inTab=!external&&browser!=null;
+  if(browser!=null)view.setPackage(browser);
+  if(!inTab)view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+  try{startActivity(view);}catch(ActivityNotFoundException e){status.setText("No browser available. Choose a default browser in Android settings.");}
+ }
+ void beginCodex(String url){
+  android.net.Uri uri=android.net.Uri.parse(url);
+  if(!"https".equals(uri.getScheme())||!"auth.openai.com".equals(uri.getEncodedAuthority())){cancel();return;}
+  boolean main=settings.getBoolean("mainBrowser",false);
+  status.setText("Waiting for OpenAI approval…");
+  login=new AlertDialog.Builder(this).setTitle("Finish signing in")
+    .setMessage("Choose your ChatGPT account and approve Codex in the browser. Paranoid will check for completion automatically.")
+    .setPositiveButton("Reopen",null).setNeutralButton(main?"In-app tab":"Main browser",null)
+    .setNegativeButton("Cancel",(d,w)->cancel()).setCancelable(false).create();
+  login.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);login.show();
+  login.getButton(-1).setOnClickListener(v->openAuth(uri,main));
+  login.getButton(-3).setOnClickListener(v->openAuth(uri,!main));
+  if(resumed)openAuth(uri,main);
+ }
+ boolean resumed;
+ protected void onResume(){super.onResume();resumed=true;}
+ protected void onPause(){resumed=false;super.onPause();}
+
  void job(String op){
   if(!id.isEmpty()){out.setText("An operation is already running.");return;}
   String key=UUID.randomUUID().toString(),who=name(),asked=prompt.getText().toString();
@@ -115,6 +161,7 @@ public class Agents extends Activity {
    protected void onReceiveResult(int code,Bundle b){
     if(!key.equals(id)||isFinishing()||isDestroyed())return;
     String line=b.getString("output","");
+    if(code==4&&"Codex".equals(who)){beginCodex(line);return;}
     if(code==2){
      Toast.makeText(Agents.this,line,Toast.LENGTH_LONG).show();out.setText(line);
     }else if(code==3&&("agy".equals(who)||"Claude".equals(who))){
@@ -127,7 +174,7 @@ public class Agents extends Activity {
       .setMessage("Continue at "+host+". Return here if the provider gives you a one-time CLI authorization code. Never enter your password here.")
       .setView(field).setPositiveButton("Submit code",null).setNeutralButton("Open sign-in",null).setNegativeButton("Cancel",(d,w)->cancel()).setCancelable(false).show();
      login.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-     login.getButton(-3).setOnClickListener(v->{try{startActivity(new Intent(Intent.ACTION_VIEW,uri));}catch(Exception e){status.setText("No browser available");}});
+     login.getButton(-3).setOnClickListener(v->{try{openAuth(uri,settings.getBoolean("mainBrowser",false));}catch(Exception e){status.setText("No browser available");}});
      login.getButton(-1).setOnClickListener(v->{
       Bundle params=new Bundle();params.putString("code",field.getText().toString());field.setText("");
       new Thread(()->{try{Cx.call(Agents.this,who,"loginCode",key,params);}catch(Exception ignored){}finally{params.clear();}}).start();
@@ -163,7 +210,7 @@ public class Agents extends Activity {
      login.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
      login.show();
      login.getButton(-3).setOnClickListener(v->{
-      try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://auth.openai.com/codex/device")));}
+      try{openAuth(android.net.Uri.parse("https://auth.openai.com/codex/device"),settings.getBoolean("mainBrowser",false));}
       catch(Exception e){out.setText("Open auth.openai.com/codex/device in your browser");}
      });
     }
@@ -206,7 +253,10 @@ public class Agents extends Activity {
     }
     out.setText(output);
     if(!op.equals("catalog"))status.setText(output);
-    if((op.equals("login")||op.equals("logout"))&&r.getBoolean("ok"))job("catalog");
+    if(op.equals("browserLogin")&&r.getBoolean("ok")&&inTab&&!resumed&&!isFinishing()){
+     startActivity(new Intent(this,Agents.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP));
+    }
+    if((op.equals("browserLogin")||op.equals("login")||op.equals("logout"))&&r.getBoolean("ok"))job("catalog");
    });
   }).start();
  }
@@ -259,7 +309,13 @@ public class Agents extends Activity {
 
   button("Save settings for this agent",()->{save();out.setText("Saved locally for "+name());});
   button("Refresh models and status",()->job("catalog"));
-  button("Sign in on this phone",()->job("login"));
+  Switch mainBrowser=new Switch(this);mainBrowser.setText("Use main browser for sign-in");mainBrowser.setMinHeight(dp(48));
+  mainBrowser.setChecked(settings.getBoolean("mainBrowser",false));pane.addView(mainBrowser);
+  mainBrowser.setOnCheckedChangeListener((v,on)->settings.edit().putBoolean("mainBrowser",on).apply());
+  button("Sign in on this phone",()->job("Codex".equals(name())?"browserLogin":"login"));
+  button("More sign-in options",()->new AlertDialog.Builder(this).setTitle("Sign-in options")
+    .setMessage("Leave Use main browser off to sign in inside Paranoid. Codex device codes require separate permission in ChatGPT Security settings.")
+    .setPositiveButton("Close",null).setNeutralButton("Codex".equals(name())?"Use device code":null,(d,w)->job("login")).show());
   button("Sign out",()->job("logout"));
   button("Install or update CxOS agents",()->Packages.show(this));
   text("Conversation",21,Color.WHITE);

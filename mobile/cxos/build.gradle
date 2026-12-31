@@ -1,7 +1,7 @@
 buildscript { repositories { google(); mavenCentral() }; dependencies { classpath 'com.android.tools.build:gradle:8.13.0' } }
 apply plugin: 'com.android.application'
 def cli = System.getenv('CXOS_PROVIDER') ?: 'codex'
-def versions = ['codex':[180003,'0.180.0.3'], 'agy':[1060701,'1.6.7.1'], 'claude':[20135801,'2.1.358.1']]
+def versions = ['codex':[180004,'0.180.0.4'], 'agy':[1060701,'1.6.7.1'], 'claude':[20135801,'2.1.358.1']]
 if (!versions.containsKey(cli)) throw new GradleException('Unknown provider')
 buildDir = file("build/$cli")
 android {

@@ -4,7 +4,7 @@ android {
  namespace 'net.paranoid.mobile'
  sourceSets { main { assets.srcDir 'cxos/web' } }
  compileSdk 36
- defaultConfig { minSdk 29; targetSdk 36; versionCode 3; versionName '1.1.1' }
+ defaultConfig { minSdk 29; targetSdk 36; versionCode 4; versionName '1.2' }
  signingConfigs {
    local {
      storeFile file(System.getenv('LOCALAPPDATA') + '/Paranoid/mobile.p12')

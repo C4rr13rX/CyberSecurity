@@ -16,6 +16,12 @@ Each output is under `build/<provider>/outputs/apk/release/CxOS-release.apk`. Ke
 
 In Paranoid open **Agent workspace → Install or update CxOS agents**, choose a package and select its signed APK using the Android file picker. Android controls installation and may require temporary permission for this source. Revoke the installation permission afterwards. No root or desktop bridge is needed to install the APK or talk to its provider. Copilot is a reserved adapter slot only.
 
+## Sign in on Android
+
+Choose Codex and tap **Sign in on this phone**. The in-app browser tab shares the browser’s sign-in session. Choose your account and approve access on OpenAI’s page. Codex receives the result on a loopback address on the phone. Paranoid refreshes the catalog after successful authorization. No account identity is stored as a default by the installer.
+
+Enable **Use main browser for sign-in** before starting to open the default browser instead. The choice is saved on the phone. Return to Paranoid after approving. If the browser was closed early, tap **Reopen** or switch browsers in the waiting dialog. **More sign-in options** also offers device codes if enabled by the account. Never share the code.
+
 ## Local API
 
 The authority and package are both `dev.cxos.agents.<provider>`. Android ContentResolver.call uses the operation as method, a unique ID as arg, and Bundle fields as parameters. The provider checks the client package and signature. The client checks the provider package, authority and signature. All calls run on workers. Each CLI has one active operation. Sign-in material stays in the provider's private storage.
@@ -24,13 +30,14 @@ The authority and package are both `dev.cxos.agents.<provider>`. Android Content
 | --- | --- | --- |
 | status | none | CLI version and local sign-in check |
 | catalog | none | Status, model names, supported efforts and provider default where available |
-| login | progress receiver | Provider login with a device code or official browser flow |
+| browserLogin | progress receiver | Codex browser authorization with PKCE and a phone-local callback |
+| login | progress receiver | Optional Codex device code or another provider’s browser flow |
 | loginCode | pending login ID and one-time authorization code | Completes a supported manual browser return |
 | logout | none | Provider sign-out |
 | run | confirmed text, model, effort, progress receiver | Answer, selected model or reduced error |
 | cancel | active ID | Requests termination of the active CLI process |
 
-Replies echo the ID and contain ok and output. Progress 1 is a Codex device code, 2 is a model change and 3 is an allowlisted browser authorization URL. The Android client never accepts arbitrary commands from web content. The CLI operates in an empty directory. Codex uses read-only, ephemeral, no-approval, no-shell, no-subagent and disabled search settings. Claude uses plan mode with tools disabled. agy uses plan mode and the vendor sandbox. Provider policies and retention still apply. No prompt is sent at startup. The desktop USB export has no agent command endpoint.
+Replies echo the ID and contain ok and output. Progress 1 is a Codex device code, 2 is a model change 3 is an allowlisted browser authorization URL and 4 starts the Codex browser flow. The Android client never accepts arbitrary commands from web content. The CLI operates in an empty directory. Codex uses read-only, ephemeral, no-approval, no-shell, no-subagent and disabled search settings. Claude uses plan mode with tools disabled. agy uses plan mode and the vendor sandbox. Provider policies and retention still apply. No prompt is sent at startup. The desktop USB export has no agent command endpoint.
 
 Codex uses app-server model/list. Claude requests the stream initialization catalog. agy reads models after login. A catalog can include models that the account cannot use. A recognized CLI model rejection before output permits up to two attempts with distinct alternatives, provider default first and then catalog order. Unsupported effort falls back to the new model's default. No provider switching. Quota, safety, network, authentication and partial-answer cases stop. The app displays a toast for each rejection. Network access for static Linux binaries uses a per-run loopback CONNECT relay restricted to provider hosts. It delegates DNS to Android and leaves TLS intact. The agy Android build uses native networking.
 
