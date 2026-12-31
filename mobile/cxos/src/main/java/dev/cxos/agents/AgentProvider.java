@@ -65,13 +65,7 @@ public final class AgentProvider extends ContentProvider {
     }
     case "login":{
      if(!is("codex"))return browserLogin(id,progress);
-     int rc=invoke(List.of("login","--device-auth"),"",true,600,line->{
-      String clean=line.replaceAll("\\x1B\\[[0-9;?]*[a-zA-Z]","").trim();
-      Matcher m=Pattern.compile("\\b[A-Z0-9]{3,6}-[A-Z0-9]{3,6}\\b").matcher(clean);
-      if(m.find()&&progress!=null)progress.send(1,response(id,true,m.group()));
-      return false;
-     });
-     return response(id,rc==0,rc==0?"Signed in. Refresh models.":"Sign-in stopped or expired. Check device code access and connectivity.");
+     return deviceLogin(id,progress);
     }
     case "logout":{
      boolean ok=!(is("claude")?simple("auth","logout"):simple("logout")).isEmpty();
@@ -110,6 +104,66 @@ public final class AgentProvider extends ContentProvider {
   if(e.matches("(?s).*(network|connect|timeout|dns|certificate).*"))return "Check network and TLS connectivity.";
   return "CLI request failed or stopped. No automatic retry.";
  }
+ String caBundle;
+ String roots()throws Exception{
+  if(caBundle!=null&&new File(caBundle).isFile())return caBundle;
+  // The Linux CLI cannot find Android's system trust anchors on its own.
+  java.security.KeyStore store=java.security.KeyStore.getInstance("AndroidCAStore");
+  store.load(null,null);
+  File file=new File(getContext().getCacheDir(),"system-roots.pem");
+  int count=0;
+  try(var out=new BufferedWriter(new OutputStreamWriter(new FileOutputStream(file),StandardCharsets.US_ASCII))){
+   var aliases=store.aliases();
+   while(aliases.hasMoreElements()){
+    String alias=aliases.nextElement();
+    if(!alias.startsWith("system:"))continue;
+    var cert=store.getCertificate(alias);
+    if(cert==null)continue;
+    out.write("-----BEGIN CERTIFICATE-----\n");
+    out.write(android.util.Base64.encodeToString(cert.getEncoded(),android.util.Base64.DEFAULT));
+    out.write("-----END CERTIFICATE-----\n");count++;
+   }
+  }
+  if(count==0)throw new IOException("No Android system roots");
+  return caBundle=file.getPath();
+ }
+ Bundle deviceLogin(String id,ResultReceiver progress)throws Exception{
+  if(progress==null)return response(id,false,"Open Agent workspace to sign in.");
+  String rpc="{\"method\":\"initialize\",\"id\":1,\"params\":{\"clientInfo\":{\"name\":\"cxos\",\"version\":\"1.0\"}}}\n"+
+             "{\"method\":\"initialized\"}\n{\"method\":\"account/login/start\",\"id\":2,\"params\":{\"type\":\"chatgptDeviceCode\"}}\n";
+  String[] pending={""};
+  boolean[] success={false};
+  String[] failure={"Could not reach OpenAI sign-in. Check the phone’s network, date and time."};
+  invoke(List.of("app-server"),rpc,false,900,line->{
+   if(!line.startsWith("{"))return false;
+   JSONObject frame=new JSONObject(line);
+   if(frame.optInt("id")==2){
+    JSONObject result=frame.optJSONObject("result");
+    if(result==null){
+     String problem=frame.optString("error").toLowerCase(Locale.ROOT);
+     if(problem.contains("403")||problem.contains("disabled"))failure[0]="Device login refused. Check device code access in ChatGPT security settings.";
+     else if(problem.contains("429"))failure[0]="Too many login attempts. Wait before retrying.";
+     return true;
+    }
+    String code=result.optString("userCode");
+    pending[0]=result.optString("loginId");
+    if(!"https://auth.openai.com/codex/device".equals(result.optString("verificationUrl"))||
+       pending[0].isEmpty()||code.isEmpty()||code.length()>32){
+     failure[0]="Unexpected Codex sign-in response. Update the CxOS provider.";return true;
+    }
+    failure[0]="Device authorization expired or was declined. Start a new sign-in.";
+    progress.send(1,response(id,true,code));
+   }
+   if("account/login/completed".equals(frame.optString("method"))&&!pending[0].isEmpty()){
+    JSONObject data=frame.getJSONObject("params");
+    if(!pending[0].equals(data.optString("loginId")))return false;
+    success[0]=data.optBoolean("success");return true;
+   }
+   return false;
+  });
+  if(success[0]&&signedIn()){models=new JSONObject();preferred="";return response(id,true,"Signed in. Refreshing models.");}
+  return response(id,false,failure[0]);
+ }
  interface Line{boolean accept(String s)throws Exception;}
  int invoke(List<String> args,String stdin,boolean merge,int timeout,Line callback)throws Exception{
   File root=getContext().getFilesDir(),home=new File(root,"home"),work=new File(root,"empty");
@@ -121,7 +175,7 @@ public final class AgentProvider extends ContentProvider {
   ProcessBuilder pb=new ProcessBuilder(cmd).directory(work).redirectErrorStream(merge);
   Map<String,String> env=pb.environment();
   env.clear();env.put("HOME",home.getPath());env.put("TMPDIR",getContext().getCacheDir().getPath());
-  env.put("PATH","/system/bin");if(proxy!=null){env.put("HTTPS_PROXY",proxy);env.put("https_proxy",proxy);}
+  env.put("PATH","/system/bin");if(proxy!=null){env.put("SSL_CERT_FILE",roots());env.put("HTTPS_PROXY",proxy);env.put("https_proxy",proxy);}
   env.put("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC","1");env.put("DISABLE_AUTOUPDATER","1");
   env.put("ANDROID_ROOT","/system");env.put("ANDROID_DATA","/data");
   env.put("NO_COLOR","1");env.put("TERM","dumb");env.put("LANG","C.UTF-8");
