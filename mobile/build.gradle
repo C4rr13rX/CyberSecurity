@@ -1,0 +1,18 @@
+buildscript { repositories { google(); mavenCentral() }; dependencies { classpath 'com.android.tools.build:gradle:8.13.0' } }
+apply plugin: 'com.android.application'
+android {
+ namespace 'net.paranoid.mobile'
+ sourceSets { main { assets.srcDir 'cxos/web' } }
+ compileSdk 36
+ defaultConfig { minSdk 29; targetSdk 36; versionCode 2; versionName '1.1' }
+ signingConfigs {
+   local {
+     storeFile file(System.getenv('LOCALAPPDATA') + '/Paranoid/mobile.p12')
+     storePassword System.getenv('PARANOID_SIGN')
+     keyAlias 'paranoid'
+     keyPassword System.getenv('PARANOID_SIGN')
+   }
+ }
+ buildTypes { release { signingConfig signingConfigs.local; debuggable false } }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}

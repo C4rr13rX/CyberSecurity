@@ -35,6 +35,100 @@ namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 
 namespace {
+fs::path resolveLogDirectory();
+std::string formatTimestamp(const std::chrono::system_clock::time_point &tp);
+
+struct WhitelistEntry {
+    std::string path;
+    std::string hash;
+    std::string reason;
+};
+
+std::vector<WhitelistEntry> loadWhitelist(const std::string &path) {
+    std::vector<WhitelistEntry> entries;
+    std::ifstream stream(path);
+    if (!stream) {
+        return entries;
+    }
+    std::string line;
+    WhitelistEntry current;
+    auto stringField = [](const std::string &source, const std::string &key) -> std::optional<std::string> {
+        const auto keyPosition = source.find("\"" + key + "\"");
+        if (keyPosition == std::string::npos) return std::nullopt;
+        const auto colon = source.find(':', keyPosition + key.size() + 2);
+        if (colon == std::string::npos) return std::nullopt;
+        const auto firstQuote = source.find('"', colon + 1);
+        if (firstQuote == std::string::npos) return std::nullopt;
+        std::string value;
+        bool escaped = false;
+        for (std::size_t i = firstQuote + 1; i < source.size(); ++i) {
+            const char ch = source[i];
+            if (escaped) {
+                switch (ch) {
+                case 'n': value.push_back('\n'); break;
+                case 'r': value.push_back('\r'); break;
+                case 't': value.push_back('\t'); break;
+                default: value.push_back(ch); break;
+                }
+                escaped = false;
+            } else if (ch == '\\') {
+                escaped = true;
+            } else if (ch == '"') {
+                return value;
+            } else {
+                value.push_back(ch);
+            }
+        }
+        return std::nullopt;
+    };
+    while (std::getline(stream, line)) {
+        if (const auto value = stringField(line, "path")) current.path = *value;
+        if (const auto value = stringField(line, "sha256")) current.hash = *value;
+        if (const auto value = stringField(line, "reason")) current.reason = *value;
+        if (line.find('}') != std::string::npos) {
+            if (!current.path.empty()) {
+                entries.push_back(current);
+            }
+            current = WhitelistEntry{};
+        }
+    }
+    return entries;
+}
+
+fs::path resolveWhitelistPath() {
+    std::vector<fs::path> candidates;
+#ifdef _WIN32
+    if (const char *appData = std::getenv("APPDATA")) {
+        candidates.push_back(fs::path(appData) / "ParanoidAntivirusSuite" / "whitelist.json");
+    }
+#endif
+    const std::vector<fs::path> localCandidates = {
+        fs::path("resources/whitelist.json"),
+        fs::path("share/paranoid_av/whitelist.json"),
+        fs::current_path() / "resources" / "whitelist.json",
+        fs::current_path() / "share" / "paranoid_av" / "whitelist.json"
+    };
+    candidates.insert(candidates.end(), localCandidates.begin(), localCandidates.end());
+    for (const auto &p : candidates) {
+        if (fs::exists(p)) {
+            return p;
+        }
+    }
+    return candidates.front();
+}
+
+void logAudit(const std::string &message) {
+    const auto logDir = resolveLogDirectory();
+    std::error_code ec;
+    fs::create_directories(logDir, ec);
+    const auto auditPath = logDir / "audit.log";
+    std::ofstream stream(auditPath, std::ios::app);
+    if (!stream) {
+        return;
+    }
+    stream << "[" << formatTimestamp(std::chrono::system_clock::now()) << "] " << message << "\n";
+}
+
 std::string formatAddress(const antivirus::NetworkEndpoint &endpoint) {
     if (endpoint.address.empty()) {
         return "*";
@@ -877,6 +971,9 @@ void usage(const std::string &program) {
               << "  --integrity-verify <path> <baseline>   Compare filesystem state to baseline\n"
               << "  --ransomware-watch <path> <seconds>    Observe filesystem activity for encryption\n"
               << "  --quarantine-file <path>  Move a file into quarantine\n"
+              << "  --quarantine-list        List quarantined files as JSON\n"
+              << "  --quarantine-restore <id> Restore a quarantined file to its original path\n"
+              << "  --quarantine-delete <id> Permanently delete a quarantined file\n"
               << "  --quarantine-pid <pid>    Send SIGTERM to process for containment\n"
               << "  --kill-pid <pid>          Force terminate process with SIGKILL\n"
               << "  --usb-create <device> [workdir]  Flash bootable scanner onto USB device\n"
@@ -933,6 +1030,22 @@ int RunApplication(int argc, char *argv[]) {
     antivirus::FileIntegrityMonitor integrityMonitor;
     antivirus::RansomwareMonitor ransomwareMonitor;
     antivirus::QuarantineManager quarantineManager;
+    const auto whitelistPath = resolveWhitelistPath();
+    const auto whitelistEntries = loadWhitelist(whitelistPath.string());
+    {
+        std::vector<std::string> paths;
+        std::vector<std::pair<std::string, std::string>> hashed;
+        for (const auto &entry : whitelistEntries) {
+            if (!entry.hash.empty()) {
+                hashed.emplace_back(entry.path, entry.hash);
+            } else {
+                paths.push_back(entry.path);
+            }
+        }
+        quarantineManager.setWhitelist(paths);
+        quarantineManager.setHashedWhitelist(hashed);
+        logAudit("Whitelist loaded from " + whitelistPath.string() + " entries=" + std::to_string(whitelistEntries.size()));
+    }
     antivirus::USBDeployer usbDeployer;
     antivirus::WindowsRepairManager windowsRepairManager;
     antivirus::FirewallManager firewallManager;
@@ -1089,11 +1202,65 @@ int RunApplication(int argc, char *argv[]) {
                 return 1;
             }
             const std::string target = argv[++i];
+            std::string reason = "Manual quarantine";
+            if (i + 2 < argc && std::string(argv[i + 1]) == "--reason") {
+                i += 2;
+                reason = argv[i];
+            }
             try {
-                const auto quarantined = quarantineManager.quarantineFile(target);
+                if (quarantineManager.isWhitelisted(target)) {
+                    std::cout << "[!] Skipped quarantine (whitelisted): " << target << "\n";
+                    logAudit("quarantine.skip path=" + target);
+                    continue;
+                }
+                const auto quarantined = quarantineManager.quarantineFile(target, reason);
                 std::cout << "[!] Moved to quarantine: " << quarantined << "\n";
+                logAudit("quarantine.file path=" + target + " dest=" + quarantined);
             } catch (const std::exception &ex) {
                 std::cerr << "Failed to quarantine file: " << ex.what() << std::endl;
+                logAudit(std::string("quarantine.error path=") + target + " error=" + ex.what());
+                return 1;
+            }
+            continue;
+        }
+
+        if (arg == "--quarantine-list") {
+            const auto entries = quarantineManager.listQuarantined();
+            std::cout << "{\"entries\":[";
+            for (std::size_t index = 0; index < entries.size(); ++index) {
+                const auto &entry = entries[index];
+                if (index) std::cout << ',';
+                std::cout << "{\"id\":\"" << jsonEscape(entry.id)
+                          << "\",\"originalPath\":\"" << jsonEscape(entry.originalPath)
+                          << "\",\"quarantinedPath\":\"" << jsonEscape(entry.quarantinedPath)
+                          << "\",\"reason\":\"" << jsonEscape(entry.reason)
+                          << "\",\"sha256\":\"" << jsonEscape(entry.sha256)
+                          << "\",\"quarantinedAt\":\"" << jsonEscape(entry.quarantinedAt) << "\"}";
+            }
+            std::cout << "]}\n";
+            continue;
+        }
+
+        if (arg == "--quarantine-restore" || arg == "--quarantine-delete") {
+            if (i + 1 >= argc) {
+                std::cerr << arg << " requires a quarantine entry id" << std::endl;
+                return 1;
+            }
+            const std::string id = argv[++i];
+            try {
+                if (arg == "--quarantine-restore") {
+                    const auto restored = quarantineManager.restoreFile(id);
+                    std::cout << "[+] Restored file: " << restored << "\n";
+                    logAudit("quarantine.restore id=" + id + " path=" + restored);
+                } else if (quarantineManager.permanentlyDelete(id)) {
+                    std::cout << "[!] Permanently deleted quarantine entry " << id << "\n";
+                    logAudit("quarantine.delete id=" + id);
+                } else {
+                    std::cerr << "Unable to permanently delete quarantine entry " << id << std::endl;
+                    return 1;
+                }
+            } catch (const std::exception &ex) {
+                std::cerr << "Quarantine action failed: " << ex.what() << std::endl;
                 return 1;
             }
             continue;

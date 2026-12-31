@@ -78,6 +78,14 @@ export class TabsPage implements OnDestroy {
       ]
     },
     {
+      id: 'trusted',
+      label: 'Alerts & Trust',
+      description: 'Review recommendations and Paranoid Mobile status.',
+      icon: 'shield-outline',
+      route: 'trusted',
+      modules: []
+    },
+    {
       id: 'processes',
       label: 'Process Intelligence',
       description: 'Investigate processes, heuristics, and response actions.',

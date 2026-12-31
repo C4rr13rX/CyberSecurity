@@ -1,0 +1,30 @@
+buildscript { repositories { google(); mavenCentral() }; dependencies { classpath 'com.android.tools.build:gradle:8.13.0' } }
+apply plugin: 'com.android.application'
+def cli = System.getenv('CXOS_PROVIDER') ?: 'codex'
+def versions = ['codex':[180002,'0.180.0.2'], 'agy':[1060701,'1.6.7.1'], 'claude':[20135801,'2.1.358.1']]
+if (!versions.containsKey(cli)) throw new GradleException('Unknown provider')
+buildDir = file("build/$cli")
+android {
+ sourceSets { main { jniLibs.srcDirs = ["build/native/$cli"] } }
+ namespace 'dev.cxos.agents'
+ compileSdk 36
+ defaultConfig {
+   applicationId "dev.cxos.agents.$cli"
+   manifestPlaceholders = [agentLabel: "CxOS · $cli"]
+   minSdk 29
+   targetSdk 36
+   versionCode versions[cli][0]
+   versionName versions[cli][1]
+ }
+ signingConfigs {
+   local {
+     storeFile file(System.getenv('LOCALAPPDATA') + '/Paranoid/mobile.p12')
+     storePassword System.getenv('PARANOID_SIGN')
+     keyAlias 'paranoid'
+     keyPassword System.getenv('PARANOID_SIGN')
+   }
+ }
+ packaging { jniLibs { useLegacyPackaging true; keepDebugSymbols += ['**/*.so'] } }
+ buildTypes { release { signingConfig signingConfigs.local; debuggable false } }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}

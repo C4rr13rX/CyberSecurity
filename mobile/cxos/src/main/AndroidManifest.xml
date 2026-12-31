@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+ <uses-permission android:name="android.permission.INTERNET"/>
+ <permission android:name="${applicationId}.CLIENT" android:protectionLevel="signature"/>
+ <application android:label="${agentLabel}" android:allowBackup="false" android:usesCleartextTraffic="false">
+  <provider android:name=".AgentProvider" android:authorities="${applicationId}" android:permission="${applicationId}.CLIENT" android:exported="true"/>
+ </application>
+</manifest>

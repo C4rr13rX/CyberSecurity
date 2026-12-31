@@ -6,6 +6,11 @@ const { pathToFileURL } = require('url');
 const { spawn } = require('child_process');
 const { QuantumProfileVault } = require('./profile-vault');
 
+const crypto = require('node:crypto');
+const { execFile } = require('node:child_process');
+const { DownloadGuardian } = require('./download-guardian');
+const { Review, localFinding } = require('./review');
+
 let logFilePath;
 function safeJson(payload) {
   try {
@@ -215,6 +220,10 @@ function resolveBackendBinary() {
   if (process.env.PARANOID_AV_BIN) {
     return process.env.PARANOID_AV_BIN;
   }
+  for (const folder of ['build/light/Release', 'build/Release']) {
+    const candidate = path.resolve(__dirname, '..', '..', folder, 'paranoid_av.exe');
+    if (process.platform === 'win32' && fs.existsSync(candidate)) return candidate;
+  }
   const localPath = path.join(__dirname, '..', '..', 'build', 'paranoid_av');
   return process.platform === 'win32' ? `${localPath}.exe` : localPath;
 }
@@ -259,6 +268,8 @@ async function createWindow() {
     }
   });
 
+  windowRef.webContents.on('will-navigate', event => event.preventDefault());
+  windowRef.webContents.setWindowOpenHandler(() => ({action:'deny'}));
   attachWindowDiagnostics(windowRef);
   windowRef.on('closed', () => {
     logEvent('window:closed');
@@ -603,10 +614,105 @@ ipcMain.handle('command:threat-intel', async (_event, payload = {}) => {
   return { log: output.trim() };
 });
 
+function writeFileAtomically(targetPath, contents, mode = 0o600) {
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+  const temporaryPath = `${targetPath}.${process.pid}.${crypto.randomBytes(8).toString('hex')}.tmp`;
+  let descriptor;
+  try {
+    descriptor = fs.openSync(temporaryPath, 'wx', mode);
+    fs.writeFileSync(descriptor, contents);
+    fs.fsyncSync(descriptor);
+    fs.closeSync(descriptor);
+    descriptor = undefined;
+    fs.renameSync(temporaryPath, targetPath);
+  } catch (error) {
+    if (descriptor !== undefined) {
+      try { fs.closeSync(descriptor); } catch {}
+    }
+    try { fs.unlinkSync(temporaryPath); } catch {}
+    throw error;
+  }
+}
+
+
+const userDataRoot = path.join(app.getPath('appData'), 'ParanoidAntivirusSuite');
+const review = new Review(path.join(userDataRoot, 'pending-review.json'), writeFileAtomically);
+let guardian;
+let quarantineTrustQueue = Promise.resolve();
+function serializeQuarantineTrust(operation) {
+  const result = quarantineTrustQueue.then(operation, operation);
+  quarantineTrustQueue = result.then(() => undefined, () => undefined);
+  return result;
+}
+
+
+function handleTrustedIpc(channel, handler) {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!windowRef || event.sender !== windowRef.webContents || event.senderFrame !== event.sender.mainFrame)
+      throw Error('Only the local console can review files.');
+    return handler(event, ...args);
+  });
+}
+
+async function scanDownload(file) {
+  const hint = localFinding(file);
+  if (hint) return { executed: true, findings: [{ infected: true, signature: hint, target: file }] };
+  const feed = path.join(userDataRoot, 'merged-threat-intel.csv');
+  if (fs.existsSync(feed)) {
+    const hash = crypto.createHash('sha256');
+    for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
+    const digest = hash.digest('hex');
+    if (fs.readFileSync(feed,'utf8').toLowerCase().split(/\r?\n/).includes('hash,' + digest))
+      return { executed: true, findings: [{ infected: true, signature: 'Local SHA-256 match', target: file }] };
+  }
+  // Pass the download path as a single argument without a shell.
+  return new Promise(resolve => {
+    execFile('clamscan', ['--no-summary', '--', file], {windowsHide:true, timeout:300000}, (e, output) => {
+      if (!e) return resolve({executed:true,findings:[]});
+      if (e.code !== 1) return resolve({executed:false,error:'Local signature scanner unavailable'});
+      resolve({executed:true,findings:[{infected:true,signature:output.trim().slice(0,512),target:file}]});
+    });
+  });
+}
+function watchDownloads() {
+  if (process.platform !== 'win32') return;
+  const root = app.getPath('downloads');
+  guardian = new DownloadGuardian({
+    root, scan:scanDownload, recommend:(file,reason)=>review.add(root,file,reason),
+    onEvent:event=>logEvent('download-guardian:'+event.type,event)
+  });
+  guardian.start();
+}
+
+handleTrustedIpc('phone:status', () => {
+  const file = path.join(process.env.LOCALAPPDATA || userDataRoot, 'Paranoid','Phone','status.json');
+  if (!fs.existsSync(file)) return {status:'Awaiting USB sync',detail:'Enable USB export on Paranoid Mobile.'};
+  const result = JSON.parse(fs.readFileSync(file,'utf8'));
+  if (Date.now()-fs.statSync(file).mtimeMs > 180000) result.status = 'Last saved phone report · sync inactive';
+  return result;
+});
+handleTrustedIpc('review:list', () => review.list());
+handleTrustedIpc('review:decide', (_, request) => serializeQuarantineTrust(async () => {
+  if (typeof request.move !== 'boolean') throw Error('Missing review decision');
+  const row = await review.decide(request.id, request.move, async entry => {
+    const output = await runBackend(['--quarantine-file',entry.path,'--reason',entry.reason]);
+    if (!output.includes('Moved to quarantine:')) throw Error(output || 'No move confirmed');
+  });
+  logEvent(request.move ? 'review:moved' : 'review:dismissed', row);
+}));
+
 ipcMain.handle('command:signature-scan', async (_event, payload = {}) => {
   if (payload.withYara) {
     const output = await runBackend(['--yara', payload.yaraRules || 'rules/index.yar', payload.target]);
     return { log: output.trim() };
+  }
+  const target = path.resolve(payload.target);
+  if (fs.lstatSync(target).isFile()) {
+    const result = await scanDownload(target);
+    for (const finding of result.findings || []) {
+      if (finding.infected) await review.add(target, target, finding.signature);
+    }
+    return {log:result.error || (result.findings.length ? 'Review the recommendation in Alerts & Trust.' : 'No signature findings.')};
   }
   const output = await runBackend(['--scan', payload.target]);
   return { log: output.trim() };
@@ -880,6 +986,7 @@ app.on('second-instance', () => {
 
 app.whenReady().then(() => {
   logEvent('app:ready', { hasSingleInstanceLock });
+  try { watchDownloads(); } catch (error) { logEvent('download-guardian:error', {message:error.message}); }
   createWindow().catch((error) => {
     logEvent('window:create-failed', { message: error?.message ?? String(error) });
   });
@@ -904,6 +1011,7 @@ app.on('window-all-closed', () => {
 });
 
 app.on('quit', (_event, exitCode) => {
+  guardian?.stop();
   logEvent('app:quit', { exitCode });
   if (staticServer) {
     try {

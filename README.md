@@ -1,5 +1,7 @@
 # CyberSecurity
 
+[Paranoid Mobile and Windows setup](mobile/README.md) covers local Android monitoring, USB reports, optional agent chat and manual quarantine review under **Alerts & Trust**.
+
 This repository now bundles a native "Paranoid" host-defense toolkit together with the original Windows traffic monitor script. The native component is written in modern C++ and focuses on aggressive process telemetry, heuristic-based anomaly detection, and pluggable signature/AI analysis for artefacts. A desktop console built with Ionic + Angular inside Electron provides an operator-friendly cockpit for the native tooling.
 
 ## Paranoid Antivirus Suite (C++)

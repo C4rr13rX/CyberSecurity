@@ -1,0 +1,42 @@
+<ion-header translucent="true">
+  <ion-toolbar>
+    <ion-title>Alerts and Trust</ion-title>
+    <ion-buttons slot="end">
+      <ion-button fill="clear" (click)="refresh()" [disabled]="loading">
+        <ion-icon name="refresh-outline" slot="start"></ion-icon>
+        Refresh
+      </ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content [fullscreen]="true">
+  <div class="trust-wrapper">
+    <section class="paranoid-card">
+      <ion-text color="danger" *ngIf="actionError"><p role="alert">{{ actionError }}</p></ion-text>
+      <header><div>
+          <p class="eyebrow">Light mode · Manual decisions</p>
+          <h2>Recommended for quarantine ({{ pending.length }})</h2>
+          <p class="lede">Files stay in place until you confirm a move. Dismissal adds no trust exception.</p>
+        </div>
+      </header>
+      <div class="card">
+        <article class="trust-row" *ngFor="let entry of pending">
+          <div><p class="path">{{ entry.path }}</p><p class="meta">{{ entry.reason }} · {{ entry.at | date:'medium' }}</p>
+          <p class="meta">SHA-256 {{ entry.sha256 }}</p></div>
+          <div class="quarantine-actions">
+            <ion-button size="small" color="warning" [disabled]="!!busyId" (click)="decide(entry,true)">Move to quarantine</ion-button>
+            <ion-button size="small" fill="clear" [disabled]="!!busyId" (click)="decide(entry,false)">Dismiss</ion-button>
+          </div>
+        </article>
+        <p class="meta" *ngIf="!pending.length">No recommendations awaiting review.</p>
+      </div>
+      <h2>Paranoid Mobile</h2>
+      <div class="card">
+        <p class="path">{{ phone?.status || 'Waiting for phone link' }}</p>
+        <p class="meta">{{ phone?.detail }}</p>
+        <p class="meta" *ngFor="let line of phone?.recent">{{ line }}</p>
+      </div>
+    </section>
+  </div>
+</ion-content>

@@ -9,6 +9,10 @@ const routes: Routes = [
     component: TabsPage,
     children: [
       {
+        path: 'trusted',
+        loadChildren: () => import('../pages/trusted/trusted.module').then(m => m.TrustedPageModule)
+      },
+      {
         path: 'dashboard',
         loadChildren: () => import('../pages/dashboard/dashboard.module').then((m) => m.DashboardPageModule)
       },

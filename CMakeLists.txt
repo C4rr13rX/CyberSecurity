@@ -41,6 +41,13 @@ if(WIN32)
     target_link_libraries(paranoid_av PRIVATE wscapi ole32 advapi32)
 endif()
 
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(quarantine_manager_tests tests/QuarantineManagerTests.cpp src/QuarantineManager.cpp src/Crypto.cpp)
+    target_include_directories(quarantine_manager_tests PRIVATE include)
+    add_test(NAME quarantine_manager_tests COMMAND quarantine_manager_tests)
+endif()
+
 include(GNUInstallDirs)
 install(TARGETS paranoid_av RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(DIRECTORY resources/ DESTINATION ${CMAKE_INSTALL_DATADIR}/paranoid_av)

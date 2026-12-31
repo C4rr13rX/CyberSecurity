@@ -1,0 +1,97 @@
+# Adapted from the local market-evolution winner 79b3497835b354ea.
+name = "paranoid_phone"
+version = "0.1.0"
+binding_emergence_threshold = 4
+moment_history_window = 512
+min_atom_score = 0.94
+
+[[pools]]
+name = "activity"
+id = 9
+prototype = "byte-passthrough"
+atom_encoding_prefix = "mobile_activity"
+kind = "SensoryInput"
+frame_rate = 1
+recent_atoms_window = 2048
+max_concept_member_count = 12
+concept_emergence_threshold = 2
+decay_rate = 0.00002
+prune_floor = 0.001
+
+[[pools]]
+name = "notifications"
+id = 10
+prototype = "byte-passthrough"
+atom_encoding_prefix = "mobile_notifications"
+kind = "SensoryInput"
+frame_rate = 1
+recent_atoms_window = 2048
+max_concept_member_count = 12
+concept_emergence_threshold = 2
+decay_rate = 0.00002
+prune_floor = 0.001
+
+[[pools]]
+name = "outcome"
+id = 11
+prototype = "byte-passthrough"
+atom_encoding_prefix = "mobile_outcome"
+kind = "Action"
+frame_rate = 1
+recent_atoms_window = 4096
+max_concept_member_count = 16
+concept_emergence_threshold = 2
+decay_rate = 0.00002
+prune_floor = 0.001
+
+[[pools]]
+name = "network"
+id = 12
+prototype = "byte-passthrough"
+atom_encoding_prefix = "mobile_network"
+kind = "SensoryInput"
+frame_rate = 1
+recent_atoms_window = 2048
+max_concept_member_count = 12
+concept_emergence_threshold = 2
+decay_rate = 0.00002
+prune_floor = 0.001
+
+[[pools]]
+name = "motion"
+id = 13
+prototype = "byte-passthrough"
+atom_encoding_prefix = "mobile_motion"
+kind = "SensoryInput"
+frame_rate = 1
+recent_atoms_window = 2048
+max_concept_member_count = 12
+concept_emergence_threshold = 2
+decay_rate = 0.00002
+prune_floor = 0.001
+
+[[pools]]
+name = "environment"
+id = 14
+prototype = "byte-passthrough"
+atom_encoding_prefix = "mobile_environment"
+kind = "SensoryInput"
+frame_rate = 1
+recent_atoms_window = 2048
+max_concept_member_count = 12
+concept_emergence_threshold = 2
+decay_rate = 0.00002
+prune_floor = 0.001
+
+[[pools]]
+name = "device"
+id = 15
+prototype = "byte-passthrough"
+atom_encoding_prefix = "mobile_device"
+kind = "SensoryInput"
+frame_rate = 1
+recent_atoms_window = 2048
+max_concept_member_count = 12
+concept_emergence_threshold = 2
+decay_rate = 0.00002
+prune_floor = 0.001

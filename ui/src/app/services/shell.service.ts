@@ -10,6 +10,10 @@ const electronAPI = typeof window !== 'undefined' ? window.electronAPI : undefin
 export class ShellService {
   private readonly storageKey = 'paranoid_auto_launch';
 
+  async pending(): Promise<any[]> { return electronAPI?.invoke('review:list') ?? []; }
+  async decide(id:string,move:boolean): Promise<void> { await electronAPI?.invoke('review:decide',{id,move}); }
+  async phone(): Promise<any> { return electronAPI?.invoke('phone:status'); }
+
   async getAutoLaunch(): Promise<boolean> {
     if (electronAPI?.invoke) {
       try {
