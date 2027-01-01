@@ -1,5 +1,21 @@
 # Paranoid Defender
 
+A paranoid mobile timeline for seeing what happened around an interruption.
+
+- Records a timeline on an ARM64 Android phone without root
+- Shows which app appeared next, notifications, Bluetooth, sensors, and network flows
+- Keeps timing as evidence, not as a claim about cause or identity
+
+## Buy Me A House
+
+Coffee is a receipt. A house is a reason to keep building.
+
+If this work earned a minute of your life, raise a wall: [Buy Me A House](https://c4rr13rx.github.io/buy-me-a-house/).
+
+USDC on Base: `0xb26A13E751051FcC1E4917B86e352705513C112A`
+
+---
+
 ## Paranoid Mobile for Android
 
 Paranoid Mobile records a timeline on an ARM64 Android phone without root. If another app interrupts navigation, you can review which app appeared next, whether a notification was tapped, and which Bluetooth connections, sensor readings and network flows occurred around the same time. Timing alone cannot establish a cause or identify a person.
@@ -286,13 +302,3 @@ Optional: supply `intel_keys.json` with your AbuseIPDB, OTX, and GreyNoise keys 
 ## License
 
 MIT. See `LICENSE` for details.
-
----
-
-## Buy Me A House
-
-Coffee fades. Foundations don't.
-
-If this work saved you time, send a brick: [Buy Me A House](https://c4rr13rx.github.io/buy-me-a-house/).
-
-USDC on Base: `0xb26A13E751051FcC1E4917B86e352705513C112A`
